@@ -6,6 +6,8 @@ Auth is OAuth 2.0 (Authorization Code + PKCE): you sign in once in your browser,
 
 ## Install
 
+Requires Node.js 22.23.5 or later on the 22 line, or 24.22.3 or later.
+
 ### Claude Code
 
 ```bash
