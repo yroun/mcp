@@ -7,6 +7,9 @@
 # printed, uploaded or summarised, and the log shows only the ids of the hooks
 # that failed and the exit code. A fork PR gets no secrets and fails at the
 # first step, as a refusal.
+#
+# A hosted runner discards $RUNNER_TEMP, so a red run is debugged locally:
+# run the named hook id with pre-commit on the same files.
 
 name: pre-commit
 
