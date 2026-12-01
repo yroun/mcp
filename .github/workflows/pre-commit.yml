@@ -1,0 +1,124 @@
+# CI mirror of the local pre-commit hooks, so a `git commit --no-verify` is
+# still refused here.
+#
+# This repository is public, so its Actions logs are public, while the hook
+# configuration comes from a private repository. The job therefore runs
+# QUIET: every tool's output goes to a file under $RUNNER_TEMP that is never
+# printed, uploaded or summarised, and the log shows only the ids of the hooks
+# that failed and the exit code. A fork PR gets no secrets and fails at the
+# first step, as a refusal.
+
+name: pre-commit
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+# Supersede only within a PR: on push every commit must be verified.
+concurrency:
+  group: pre-commit-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  pre-commit:
+    name: pre-commit (mirror)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Require NEXUS_RO_TOKEN
+        env:
+          NEXUS_RO_TOKEN: ${{ secrets.NEXUS_RO_TOKEN }}
+        run: |
+          if [ -z "$NEXUS_RO_TOKEN" ]; then
+            echo "::error::NEXUS_RO_TOKEN is not available (unset, or a fork PR): the hooks cannot run."
+            exit 1
+          fi
+
+      - name: Checkout hook configuration
+        uses: actions/checkout@v4
+        with:
+          repository: yroun/nexus
+          token: ${{ secrets.NEXUS_RO_TOKEN }}
+          persist-credentials: false
+          path: .nexus
+          sparse-checkout: |
+            .pre-commit-config.yaml
+            scripts
+            contracts
+          sparse-checkout-cone-mode: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install pre-commit
+        run: pip install --quiet pre-commit > "$RUNNER_TEMP/pip.log" 2>&1 || { echo "::error::pip install pre-commit failed"; exit 1; }
+
+      # Each commit carries its trailers. Quiet: the checker's text stays in a
+      # file; the log shows pass or the exit code.
+      - name: Every commit carries its trailers
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BASE:-}" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
+            BASE="HEAD~1"
+          fi
+          rc=0
+          python3 .nexus/scripts/hooks/commit-trailers.py --range "$BASE..HEAD" --shape-only \
+            > "$RUNNER_TEMP/trailers.log" 2>&1 || rc=$?
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::commit trailers refused (exit $rc)"
+            exit "$rc"
+          fi
+          echo "commit trailers: pass"
+
+      # The hooks on the pushed or PR range. Quiet: only the ids of failed
+      # hooks and the exit code reach the log.
+      - name: Run hooks on the changed range
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BASE:-}" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
+            FILES=$(git diff-tree --no-commit-id --name-only -r HEAD)
+          else
+            FILES=$(git diff --name-only "$BASE" HEAD)
+            export PRE_COMMIT_FROM_REF="$BASE" PRE_COMMIT_TO_REF=HEAD
+          fi
+          if [ -z "$FILES" ]; then
+            echo "No changed files in range: nothing to gate."
+            exit 0
+          fi
+          rc=0
+          # shellcheck disable=SC2086
+          pre-commit run --config .nexus/.pre-commit-config.yaml --color never --files $FILES \
+            > "$RUNNER_TEMP/pre-commit.log" 2>&1 || rc=$?
+          if [ "$rc" -eq 0 ]; then
+            echo "pre-commit: pass"
+            exit 0
+          fi
+          # A verbose hook that passed prints its id too, so take only the id
+          # line that follows a result line ending in Failed.
+          ids=$(awk '/Failed$/ {f=1; next} f && /^- hook id: [A-Za-z0-9_.-]+$/ {print $4; f=0}' "$RUNNER_TEMP/pre-commit.log" | sort -u)
+          echo "::error::pre-commit refused (exit $rc)"
+          if [ -n "$ids" ]; then
+            echo "failed hook ids:"
+            echo "$ids" | sed 's/^/  /'
+          else
+            echo "no hook id in the result: the run failed before any hook (exit $rc)"
+          fi
+          exit "$rc"
