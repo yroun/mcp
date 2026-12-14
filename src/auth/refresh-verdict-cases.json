@@ -1,0 +1,20 @@
+[
+  {"case": "400 invalid_grant: our token endpoint's answer for an unknown, revoked or replayed refresh", "outcome": {"kind": "response", "status": 400, "error": "invalid_grant"}, "verdict": "END_SESSION"},
+  {"case": "400 invalid_client: a client registration problem, the grant may stand", "outcome": {"kind": "response", "status": 400, "error": "invalid_client"}, "verdict": "RETRY_LATER"},
+  {"case": "400 invalid_request: a malformed request is our bug, not a dead grant", "outcome": {"kind": "response", "status": 400, "error": "invalid_request"}, "verdict": "RETRY_LATER"},
+  {"case": "400 unsupported_grant_type", "outcome": {"kind": "response", "status": 400, "error": "unsupported_grant_type"}, "verdict": "RETRY_LATER"},
+  {"case": "400 invalid_scope", "outcome": {"kind": "response", "status": 400, "error": "invalid_scope"}, "verdict": "RETRY_LATER"},
+  {"case": "400 with no error code (an HTML or proxy body)", "outcome": {"kind": "response", "status": 400}, "verdict": "RETRY_LATER"},
+  {"case": "401: RFC 6749 uses it for client authentication, never a refused grant", "outcome": {"kind": "response", "status": 401}, "verdict": "RETRY_LATER"},
+  {"case": "401 carrying invalid_grant is still not the 400 the server sends", "outcome": {"kind": "response", "status": 401, "error": "invalid_grant"}, "verdict": "RETRY_LATER"},
+  {"case": "403 from a proxy or WAF", "outcome": {"kind": "response", "status": 403}, "verdict": "RETRY_LATER"},
+  {"case": "404 during a deploy", "outcome": {"kind": "response", "status": 404}, "verdict": "RETRY_LATER"},
+  {"case": "408 request timeout", "outcome": {"kind": "response", "status": 408}, "verdict": "RETRY_LATER"},
+  {"case": "429 rate limit is not an opinion about the grant", "outcome": {"kind": "response", "status": 429}, "verdict": "RETRY_LATER"},
+  {"case": "500", "outcome": {"kind": "response", "status": 500}, "verdict": "RETRY_LATER"},
+  {"case": "502 bad gateway", "outcome": {"kind": "response", "status": 502}, "verdict": "RETRY_LATER"},
+  {"case": "503 unavailable", "outcome": {"kind": "response", "status": 503}, "verdict": "RETRY_LATER"},
+  {"case": "503 whose body says invalid_grant", "outcome": {"kind": "response", "status": 503, "error": "invalid_grant"}, "verdict": "RETRY_LATER"},
+  {"case": "200 without an access_token (a captive portal page)", "outcome": {"kind": "response", "status": 200}, "verdict": "RETRY_LATER"},
+  {"case": "fetch threw: offline, DNS, TLS, abort", "outcome": {"kind": "threw"}, "verdict": "RETRY_LATER"}
+]

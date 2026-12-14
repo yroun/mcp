@@ -70,3 +70,28 @@ export function rotateTokens(grant: TokenGrant, nowMs: number, prevRefresh?: str
     scope: grant.scope,
   };
 }
+
+/** What a refresh_token grant came back with, reduced to what the verdict reads. */
+export type RefreshOutcome =
+  | { kind: "threw" }
+  | { kind: "response"; status: number; error?: string };
+
+export type RefreshVerdict = "END_SESSION" | "RETRY_LATER";
+
+/**
+ * Does a failed refresh end the session? Only the authorization server
+ * saying the grant itself is dead does: 400 invalid_grant (RFC 6749
+ * section 5.2), which server-oauth answers for an unknown, revoked or
+ * replayed refresh token. A 401 there means client authentication (RFC
+ * 6749 section 5.2), never a refused grant. Everything else (offline,
+ * timeout, 429, 5xx, a malformed 200) is "could not get a verdict", so the tokens stay and the next call retries; ending
+ * the session there signed an offline laptop out while its grant stood
+ * (root CLAUDE.md, Authorization Boundary Mandate rule 10). The same case
+ * table drives the extension's copy: refresh-verdict-cases.json.
+ */
+export function refreshVerdict(outcome: RefreshOutcome): RefreshVerdict {
+  if (outcome.kind === "response" && outcome.status === 400 && outcome.error === "invalid_grant") {
+    return "END_SESSION";
+  }
+  return "RETRY_LATER";
+}

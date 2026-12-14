@@ -3,7 +3,15 @@ import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import type { AddressInfo } from "node:net";
 import { CONFIG } from "../config.js";
-import { b64url, buildAuthorizeUrl, challengeS256, isExpiringSoon, rotateTokens } from "./pkce.js";
+import {
+  b64url,
+  buildAuthorizeUrl,
+  challengeS256,
+  isExpiringSoon,
+  refreshVerdict,
+  rotateTokens,
+  type RefreshOutcome,
+} from "./pkce.js";
 import { clearTokens, loadTokens, saveTokens, type StoredTokens } from "./storage.js";
 
 /**
@@ -28,12 +36,30 @@ interface TokenResponse {
   scope?: string;
 }
 
+/** A token-endpoint failure, carrying what refreshVerdict reads. */
+class TokenRequestError extends Error {
+  constructor(
+    message: string,
+    readonly outcome: RefreshOutcome,
+  ) {
+    super(message);
+  }
+}
+
 async function tokenRequest(body: URLSearchParams): Promise<TokenResponse> {
-  const resp = await fetch(`${CONFIG.oauthBase}/oauth/token`, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body,
-  });
+  let resp: Response;
+  try {
+    resp = await fetch(`${CONFIG.oauthBase}/oauth/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body,
+    });
+  } catch (e) {
+    throw new TokenRequestError(
+      `token request failed (could not reach ${CONFIG.oauthBase}: ${e instanceof Error ? e.message : e})`,
+      { kind: "threw" },
+    );
+  }
   const json = (await resp.json().catch(() => null)) as
     | (TokenResponse & { error?: string; error_description?: string })
     | null;
@@ -41,7 +67,11 @@ async function tokenRequest(body: URLSearchParams): Promise<TokenResponse> {
     const detail = json?.error
       ? `${json.error}${json.error_description ? `: ${json.error_description}` : ""}`
       : `HTTP ${resp.status}`;
-    throw new Error(`token request failed (${detail})`);
+    throw new TokenRequestError(`token request failed (${detail})`, {
+      kind: "response",
+      status: resp.status,
+      error: json?.error,
+    });
   }
   return json;
 }
@@ -219,13 +249,20 @@ async function refreshTokens(current: StoredTokens): Promise<StoredTokens> {
         );
         return persist(json, current.refresh);
       } catch (err) {
-        // A failed refresh (revoked / replay-cascaded / expired) means
-        // this install is signed out — clear so the next call prompts
-        // re-connect instead of looping on a dead token.
-        clearTokens();
-        throw new Error(
-          `session expired — run the yroun_connect tool to sign in again (${err instanceof Error ? err.message : err})`,
-        );
+        const reason = err instanceof Error ? err.message : String(err);
+        const outcome: RefreshOutcome =
+          err instanceof TokenRequestError ? err.outcome : { kind: "threw" };
+        if (refreshVerdict(outcome) === "END_SESSION") {
+          // The server says the grant is dead (revoked, replay-cascaded,
+          // expired): clear so the next call prompts re-connect instead of
+          // looping on a dead token.
+          clearTokens();
+          throw new Error(`session expired: run the yroun_connect tool to sign in again (${reason})`);
+        }
+        // No verdict (offline, timeout, 429, 5xx): the grant may well
+        // stand, so the tokens stay and the next call retries the refresh.
+        console.error(`[yroun-mcp] refresh did not complete, keeping the session: ${reason}`);
+        throw new Error(`could not reach Yroun sign-in, try again shortly (${reason})`);
       } finally {
         refreshInFlight = null;
       }

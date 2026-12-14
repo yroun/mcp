@@ -64,7 +64,18 @@ export function registerAuthTools(server: McpServer): void {
         versionLine += ` (latest)`;
       }
 
-      const token = await getValidAccessToken().catch(() => null);
+      let token: string | null;
+      try {
+        token = await getValidAccessToken();
+      } catch (e) {
+        // A refresh with no verdict keeps the session (refreshVerdict), so
+        // "Not connected" would send the user to a sign-in they do not need.
+        if (isSignedIn()) {
+          const reason = e instanceof Error ? e.message : String(e);
+          return text(`Connected, but the session could not be renewed right now: ${reason}\n${versionLine}`, true);
+        }
+        token = null;
+      }
       if (!token) {
         return text(`Not connected. Run the yroun_connect tool to sign in.\n${versionLine}`);
       }
