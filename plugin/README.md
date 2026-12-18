@@ -18,7 +18,7 @@ story bible.
 
 ## What it runs, sends and fetches
 
-The plugin starts one local MCP server: `npx -y @yroun/mcp@0.3.0`, pinned to
+The plugin starts one local MCP server: `npx -y @yroun/mcp@0.3.1`, pinned to
 an exact version. The server runs on your machine and talks only to
 `api.yroun.com`.
 
