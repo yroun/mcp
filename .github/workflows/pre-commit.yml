@@ -71,6 +71,19 @@ jobs:
       - name: Install pre-commit
         run: pip install --quiet pre-commit > "$RUNNER_TEMP/pip.log" 2>&1 || { echo "::error::pip install pre-commit failed"; exit 1; }
 
+      # The gitleaks hook reads staged lines, and CI has none: this reads every
+      # commit of the push, and refuses when it cannot (root
+      # scripts/hooks/secret_scan_range.py, tech/ci-secret-scan-reads-the-push).
+      - name: Every pushed commit is read for secrets
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BASE:-}" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
+            BASE="HEAD~1"
+          fi
+          pre-commit run gitleaks-pushed-range --config .nexus/.pre-commit-config.yaml --hook-stage manual --verbose --from-ref "$BASE" --to-ref HEAD
+
       # Each commit carries its trailers. Quiet: the checker's text stays in a
       # file; the log shows pass or the exit code.
       - name: Every commit carries its trailers
