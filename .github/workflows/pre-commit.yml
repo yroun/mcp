@@ -58,6 +58,7 @@ jobs:
           path: .nexus
           sparse-checkout: |
             .pre-commit-config.yaml
+            .gitleaks.toml
             scripts
             contracts
           sparse-checkout-cone-mode: false
