@@ -21,8 +21,10 @@ on:
   workflow_dispatch:
 
 # Supersede only within a PR: on push every commit must be verified.
+# A push is its own group: GitHub cancels a run that waits in a shared one when
+# a newer push comes, and the newer run starts after its commits.
 concurrency:
-  group: pre-commit-${{ github.ref }}
+  group: pre-commit-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -72,8 +74,8 @@ jobs:
         run: pip install --quiet pre-commit > "$RUNNER_TEMP/pip.log" 2>&1 || { echo "::error::pip install pre-commit failed"; exit 1; }
 
       # The gitleaks hook reads staged lines, and CI has none: this reads every
-      # commit of the push, and refuses when it cannot (root
-      # scripts/hooks/secret_scan_range.py, tech/ci-secret-scan-reads-the-push).
+      # commit of the push, and refuses when it cannot. Quiet: this log is
+      # public, and a finding's file and line would point at a live secret.
       - name: Every pushed commit is read for secrets
         env:
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
@@ -82,7 +84,14 @@ jobs:
           if [ -z "${BASE:-}" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
             BASE="HEAD~1"
           fi
-          pre-commit run gitleaks-pushed-range --config .nexus/.pre-commit-config.yaml --hook-stage manual --verbose --from-ref "$BASE" --to-ref HEAD
+          rc=0
+          pre-commit run gitleaks-pushed-range --config .nexus/.pre-commit-config.yaml --hook-stage manual --verbose \
+            --from-ref "$BASE" --to-ref HEAD > "$RUNNER_TEMP/secret-scan.log" 2>&1 || rc=$?
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::secret scan refused (exit $rc)"
+            exit "$rc"
+          fi
+          echo "secret scan: pass"
 
       # Each commit carries its trailers. Quiet: the checker's text stays in a
       # file; the log shows pass or the exit code.
